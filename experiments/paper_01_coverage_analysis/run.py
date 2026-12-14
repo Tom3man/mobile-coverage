@@ -18,7 +18,7 @@ from sklearn.model_selection import ParameterGrid
 
 from mobile_coverage.boundaries.convex_hull import generate_convex_hull_geom
 from mobile_coverage.boundaries.svm import generate_svm_boundary_geom
-from mobile_coverage.data.build import initialise_database
+from mobile_coverage.data.build_local import initialise_database
 from mobile_coverage.data.get import ObservationRepository
 
 log = logging.getLogger(__name__)
@@ -587,7 +587,7 @@ def main():
 
     initialise_database(
         database_path=database_path,
-        dataset_id=dataset_id,
+        parquet_path=data_path / "cell_netperform.parquet",
     )
 
     all_months = list(
@@ -655,11 +655,11 @@ def main():
                 svm_args=svm_args,
                 convex_hull_args=convex_hull_args,
                 metric=config["experiment"]["metric"],
-                min_points_required=config["experiment"]["min_points"],
-                test_sample_fraction=config["experiment"]["test_sample_fraction"],
+                min_points_required=config["data"]["min_points"],
+                test_sample_fraction=config["evaluation"]["test_sample_fraction"],
                 random_seed=config["experiment"]["random_seed"],
-                bounding_box_margin=config["spatial"]["bounding_box_margin"],
-                minimum_margin=config["spatial"]["minimum_margin"],
+                bounding_box_margin=config["evaluation"]["bounding_box_margin"],
+                minimum_margin=config["evaluation"]["minimum_margin"],
                 buffer=config["svm"]["buffer"],
             )
             for cell_id in allowed_cells
