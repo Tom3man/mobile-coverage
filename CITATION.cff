@@ -1,0 +1,51 @@
+cff-version: 1.2.0
+
+message: >
+  If you use this software or its associated methodology
+  in your research, please cite the relevant publication.
+
+title: Mobile Coverage
+
+type: software
+
+abstract: >
+  A Python research framework for empirical mobile network
+  coverage reconstruction, spatial machine learning,
+  geospatial analysis and reproducible experimentation
+  using crowdsourced mobile network measurements.
+
+authors:
+  - family-names: Freeman
+    given-names: Tom
+
+version: 0.1.0
+
+keywords:
+  - mobile networks
+  - coverage reconstruction
+  - telecommunications
+  - radio propagation
+  - geospatial analysis
+  - spatial machine learning
+  - crowdsourced data
+  - computational geometry
+  - reproducible research
+
+preferred-citation:
+  type: article
+  title: Mobile Coverage Analysis using Crowdsourced Geolocation Data
+  authors:
+    - family-names: Wong
+      given-names: Timothy
+    - family-names: Freeman
+      given-names: Tom
+    - family-names: Feehily
+      given-names: Joseph
+  year: 2026
+  journal: arXiv preprint arXiv:2510.13459
+  url: https://arxiv.org/abs/2510.13459
+
+references:
+  - type: data
+    title: Synthetic Mobile Network Performance Dataset
+    url: https://huggingface.co/datasets/joefee/cell-service-data

@@ -57,17 +57,13 @@ def initialise_database(
     temp_directory = database_path.parent / ".duckdb_tmp"
 
     with duckdb.connect(str(database_path)) as con:
-        con.execute("SET memory_limit = '2GB'")
-        con.execute("SET threads = 2")
+        con.execute("SET memory_limit = '1GB'")
+        con.execute("SET threads = 1")
         con.execute("SET preserve_insertion_order = false")
         con.execute(
             "SET temp_directory = ?",
             [str(temp_directory)],
         )
-
-        con.execute("SET memory_limit = '1GB'")
-        con.execute("SET threads = 1")
-        con.execute("SET preserve_insertion_order = false")
         con.execute("SET enable_progress_bar = true")
         con.execute("SET progress_bar_time = 1000")
 
@@ -120,10 +116,10 @@ def initialise_database(
                 signal_level,
                 CASE
                     WHEN signal_level IS NULL THEN NULL
-                    WHEN signal_level >= -80 THEN '5. Very Strong'
-                    WHEN signal_level >= -90 THEN '4. Strong'
-                    WHEN signal_level >= -100 THEN '3. Moderate'
-                    WHEN signal_level >= -110 THEN '2. Weak'
+                    WHEN signal_level >= -74 THEN '5. Very Strong'
+                    WHEN signal_level >= -82 THEN '4. Strong'
+                    WHEN signal_level >= -95 THEN '3. Moderate'
+                    WHEN signal_level >= -105 THEN '2. Weak'
                     ELSE '1. Very Weak'
                 END AS signal_level_category
             FROM read_parquet(?)

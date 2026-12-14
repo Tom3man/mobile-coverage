@@ -177,7 +177,7 @@ def plot_metric_improvement(
 
     labels = [
         f"{level}. {SIGNAL_LEVELS[level]}\n(n={len(values):,})"
-        for level, values in zip(levels, distributions)
+        for level, values in zip(levels, distributions, strict=True)
     ]
 
     with plt.rc_context(PLOT_STYLE):

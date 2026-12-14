@@ -13,11 +13,19 @@ def generate_convex_hull_geom(df, quantile: float = 0.95) -> BaseGeometry | None
         quantile (float): Quantile for filtering points (default is 0.95).
     Returns:
         BaseGeometry | None:
-            Shapely geometry object representing the convex hull, or None if unsuccessful.
+            Shapely geometry object representing the convex hull,
+            or None if unsuccessful.
     """
 
     # Construct a convex hull with shapely using train_df
-    points_train = [Point(xy) for xy in zip(df["longitude"], df["latitude"])]
+    points_train = [
+        Point(xy)
+        for xy in zip(
+            df["longitude"],
+            df["latitude"],
+            strict=True,
+        )
+    ]
 
     # Find center of mass among these points
     multipoint = MultiPoint(points_train)
@@ -32,7 +40,11 @@ def generate_convex_hull_geom(df, quantile: float = 0.95) -> BaseGeometry | None
     # Filter points to only those within the threshold distance
     filtered_points = [
         point
-        for point, distance in zip(points_train, distances)
+        for point, distance in zip(
+            points_train,
+            distances,
+            strict=True,
+        )
         if distance <= threshold_distance
     ]
 

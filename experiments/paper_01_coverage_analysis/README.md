@@ -126,11 +126,14 @@ For each temporal partition:
 5. Evaluate candidate boundaries against the subsequent month's observations.
 6. Retain the highest-scoring boundary for each method and signal strength level.
 
-The legacy implementation expands the training bounding box by 20% in each coordinate direction and randomly samples 50% of the resulting evaluation observations.
+The active implementation expands the training bounding box by 20% in each coordinate direction and randomly samples 50% of the resulting evaluation observations.
 
 A minimum of 30 training observations is required for a cell and signal strength combination to be eligible for modelling.
 
-These settings reflect the original experimental script and should be verified against the active experiment configuration.
+These settings are read from `config.toml`. The sampling seed is also taken from the experiment configuration.
+
+Configured exclusions are removed before processing. A previously processed cell is skipped when both
+its metrics CSV and GeoJSON file exist.
 
 ### 3. Convex Hull
 
@@ -140,7 +143,7 @@ Given a collection of geolocated observations, the convex hull constructs the sm
 
 The implementation supports quantile-based filtering to reduce the influence of spatial outliers.
 
-The legacy experiment uses a quantile of:
+The active experiment uses a quantile of:
 
 ```text
 quantile = 0.98
@@ -188,13 +191,13 @@ Unlike the convex hull, OC-SVM can represent non-convex boundaries, internal hol
 
 Experimental parameters are defined in `config.toml`.
 
-The legacy script evaluates the following parameter space:
+The active script evaluates the following parameter space:
 
 ```toml
-[models.convex_hull]
+[convex_hull]
 quantile = [0.98]
 
-[models.svm]
+[svm]
 kernel = ["rbf"]
 nu = [0.02, 0.04, 0.06]
 gamma = [3.0e4, 2.0e4, 1.0e4]

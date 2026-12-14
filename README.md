@@ -253,10 +253,10 @@ Experimental parameters are defined in publication-specific TOML configuration f
 For example:
 
 ```toml
-[models.convex_hull]
+[convex_hull]
 quantile = [0.98]
 
-[models.svm]
+[svm]
 kernel = ["rbf"]
 nu = [0.02, 0.04, 0.06]
 gamma = [3.0e4, 2.0e4, 1.0e4]

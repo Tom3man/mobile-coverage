@@ -583,8 +583,6 @@ def main():
     end_date = datetime.strptime(config["data"]["end_date"], "%Y-%m-%d")
 
     # Initialise persistent database
-    dataset_id = config["data"]["dataset"]
-
     initialise_database(
         database_path=database_path,
         parquet_path=data_path / "cell_netperform.parquet",
@@ -602,12 +600,7 @@ def main():
     with ObservationRepository(database_path) as repo:
         all_cells = set(repo.get_cells(min_points=1))
 
-    # Exclude known outliers
-    outlier_cells = {
-        "4dc7c9ec434ed06502767136789763ec11d2c4b7",
-        "f117748b1c42637547c239987a174cfc31af8f61",
-    }
-
+    outlier_cells = set(config["exclusions"]["cells"])
     eligible_cells = all_cells - outlier_cells
 
     # Identify previously processed cells
@@ -623,8 +616,7 @@ def main():
     # Determine remaining cells
     remaining_cells = sorted(eligible_cells - processed_cells)
 
-    # TEMP: Limit to 100 cells for testing
-    allowed_cells = remaining_cells[101:112]
+    allowed_cells = remaining_cells
 
     log.info(f"Total cells: {len(all_cells):,}")
     log.info(f"Eligible cells: {len(eligible_cells):,}")
