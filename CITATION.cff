@@ -8,6 +8,10 @@ title: Mobile Coverage
 
 type: software
 
+license: MIT
+version: 0.1.0
+repository-code: https://github.com/Tom3man/mobile-coverage
+
 abstract: >
   A Python research framework for empirical mobile network
   coverage reconstruction, spatial machine learning,

@@ -362,4 +362,6 @@ The publicly available synthetic dataset enables further investigation and repro
 
 ## Licence
 
-Software licensing and dataset usage conditions should be considered separately. Refer to the applicable repository licence and dataset terms before redistribution or reuse.
+The source code in this repository is released under the [MIT License](LICENSE).
+
+The associated research datasets are distributed separately and are subject to their respective licensing and usage conditions.
