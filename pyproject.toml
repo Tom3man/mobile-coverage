@@ -1,6 +1,6 @@
 [project]
 name = "mobile-coverage"
-version = "0.1.0"
+version = "0.2.0"
 description = "Geospatial analysis and modelling of mobile network coverage."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -14,13 +14,15 @@ dependencies = [
     "matplotlib==3.11.2",
     "pandas==3.1.2",
     "scikit-learn==1.9.1",
+    "sqlite-forge>=1.2.0",
+    "uuid>=1.30",
 ]
 
 license = "MIT"
 license-files = ["LICENSE"]
 
 [project.urls]
-Repository = "https://github.com/<username>/mobile-coverage"
+Repository = "https://github.com/Tom3man/mobile-coverage"
 Publication = "https://arxiv.org/abs/2510.13459"
 Dataset = "https://huggingface.co/datasets/joefee/cell-service-data"
 

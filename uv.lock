@@ -1247,7 +1247,7 @@ wheels = [
 
 [[package]]
 name = "mobile-coverage"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "contextily" },
@@ -1258,6 +1258,8 @@ dependencies = [
     { name = "matplotlib" },
     { name = "pandas" },
     { name = "scikit-learn" },
+    { name = "sqlite-forge" },
+    { name = "uuid" },
 ]
 
 [package.dev-dependencies]
@@ -1276,6 +1278,8 @@ requires-dist = [
     { name = "matplotlib", specifier = "==3.11.2" },
     { name = "pandas", specifier = "==3.1.2" },
     { name = "scikit-learn", specifier = "==1.9.1" },
+    { name = "sqlite-forge", specifier = ">=1.2.0" },
+    { name = "uuid", specifier = ">=1.30" },
 ]
 
 [package.metadata.requires-dev]
@@ -2602,6 +2606,18 @@ wheels = [
 ]
 
 [[package]]
+name = "sqlite-forge"
+version = "1.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pandas" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/bb/41/2e82c41588955bbb0122694956301ed15f63e16fe2e1c2b3be29263270b7/sqlite_forge-1.2.0.tar.gz", hash = "sha256:7e55fd5136031b187552ac5ddd23927c9dc296d6134c481d44ae806e70dd1446", size = 5893, upload-time = "2026-12-15T10:51:00.066Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c3/44/922d6275a64c440c6a28aa059e7dcd2200df191df5517839d4e508a22dfa/sqlite_forge-1.2.0-py3-none-any.whl", hash = "sha256:5a477f38f931f5e8a268c76dac62a80ef2e5edf1d3dd0fceb0f4c9726c5b5efa", size = 6547, upload-time = "2026-12-15T10:50:59.179Z" },
+]
+
+[[package]]
 name = "stack-data"
 version = "0.6.3"
 source = { registry = "https://pypi.org/simple" }
@@ -2730,6 +2746,12 @@ sdist = { url = "https://files.pythonhosted.org/packages/e3/05/b17359e1cefb4f909
 wheels = [
     { url = "https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl", hash = "sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3", size = 135717, upload-time = "2026-09-15T19:29:34.577Z" },
 ]
+
+[[package]]
+name = "uuid"
+version = "1.30"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ce/63/f42f5aa951ebf2c8dac81f77a8edcc1c218640a2a35a03b9ff2d4aa64c3d/uuid-1.30.tar.gz", hash = "sha256:1f87cc004ac5120466f36c5beae48b4c48cc411968eed0eaecd3da82aa96193f", size = 5811, upload-time = "2007-05-26T11:13:24Z" }
 
 [[package]]
 name = "wcwidth"

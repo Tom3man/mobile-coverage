@@ -1,6 +1,4 @@
-import json
 import logging
-import re
 import tomllib
 from datetime import datetime
 from pathlib import Path
@@ -11,15 +9,16 @@ import shapely
 from dateutil import rrule
 from dateutil.relativedelta import relativedelta
 from joblib import Parallel, delayed, parallel_config
-from shapely.geometry import mapping
 from shapely.geometry.base import BaseGeometry
 from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 from sklearn.model_selection import ParameterGrid
 
 from mobile_coverage.boundaries.convex_hull import generate_convex_hull_geom
 from mobile_coverage.boundaries.svm import generate_svm_boundary_geom
-from mobile_coverage.data.build_local import initialise_database
+from mobile_coverage.data.build import initialise_database
 from mobile_coverage.data.get import ObservationRepository
+from mobile_coverage.models.schemas import ExperimentResult
+from mobile_coverage.models.tables import ResultsDatabase
 
 log = logging.getLogger(__name__)
 
@@ -82,31 +81,17 @@ def get_classification_metric(y_true, y_pred, metric: str):
 
 
 def replace_if_better(
-    metric_model: tuple[float, BaseGeometry] | None,
-    current_metric_value: float,
-    geometry: BaseGeometry,
-    metric: str,
-    model_name: str,
-) -> tuple[float, BaseGeometry]:
+    best: ExperimentResult | None,
+    candidate: ExperimentResult,
+) -> ExperimentResult:
     """
     Replace the metric model if the current metric value is better.
     """
 
-    if metric_model is None:
-        log.info(
-            f"Best {model_name} model found for metric '{metric}': \
-                {current_metric_value}"
-        )
-        return (current_metric_value, geometry)
-    else:
-        if current_metric_value > metric_model[0]:
-            log.info(
-                f"Better {model_name} model found for metric '{metric}': \
-                    {metric_model[0]} -> {current_metric_value}"
-            )
-            return (current_metric_value, geometry)
+    if best is None or candidate.result > best.result:
+        return candidate
 
-        return metric_model
+    return best
 
 
 def ensure_overlapping_polygons(
@@ -152,7 +137,8 @@ def ensure_overlapping_polygons(
 
 
 def process_cell(
-    output_dir: Path,
+    output_path: Path,
+    experiment_id: int,
     database_path: str | Path,
     all_months: list[datetime],
     cell_id: str,
@@ -177,7 +163,8 @@ def process_cell(
     each model and signal level.
 
     Args:
-        output_dir: Directory for CSV and GeoJSON results.
+        results_path: Path to the results database.
+        experiment_id: Unique identifier for the experiment.
         database_path: Path to the DuckDB observations database.
         all_months: Chronologically ordered monthly dates.
         cell_id: Unique identifier of the target cell.
@@ -201,13 +188,9 @@ def process_cell(
     if len(all_months) < 2:
         raise ValueError("At least two months are required.")
 
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-
     # Store the best geometry and metric for each signal level.
-    my_best_convex_hull: dict[int, tuple[float, BaseGeometry]] = {}
-
-    my_best_svm_hyperplanes: dict[int, tuple[float, BaseGeometry]] = {}
+    my_best_convex_hull: dict[int, ExperimentResult] = {}
+    my_best_svm_hyperplanes: dict[int, ExperimentResult] = {}
 
     log.info("Processing cell %s", cell_id)
 
@@ -360,12 +343,26 @@ def process_cell(
                         metric,
                     )
 
+                    candidate = ExperimentResult(
+                        experiment_id=experiment_id,
+                        unique_cell=cell_id,
+                        signal_level=level_key,
+                        model="convex_hull",
+                        parameters=convex_hull_args.copy(),
+                        evaluation_metric=metric,
+                        result=float(metric_chull),
+                        train_start_date=month,
+                        train_end_date=test_month,
+                        validation_start_date=test_month,
+                        validation_end_date=test_month + relativedelta(months=1),
+                        training_points=len(df_subset_level_train),
+                        validation_points=len(df_test),
+                        geometry=convex_hull,
+                    )
+
                     my_best_convex_hull[level_key] = replace_if_better(
                         my_best_convex_hull.get(level_key),
-                        metric_chull,
-                        convex_hull,
-                        metric,
-                        "convex hull",
+                        candidate,
                     )
 
                 else:
@@ -427,117 +424,49 @@ def process_cell(
                         metric,
                     )
 
-                    my_best_svm_hyperplanes[level_key] = replace_if_better(
-                        my_best_svm_hyperplanes.get(level_key),
-                        metric_svm,
-                        svm_hyperplane,
-                        metric,
-                        "svm",
+                    candidate = ExperimentResult(
+                        experiment_id=experiment_id,
+                        unique_cell=cell_id,
+                        signal_level=level_key,
+                        model="svm",
+                        parameters={**args, "buffer": buffer},
+                        evaluation_metric=metric,
+                        result=float(metric_svm),
+                        train_start_date=month,
+                        train_end_date=test_month,
+                        validation_start_date=test_month,
+                        validation_end_date=test_month + relativedelta(months=1),
+                        training_points=len(df_subset_level_train),
+                        validation_points=len(df_test),
+                        geometry=svm_hyperplane,
                     )
 
-    # Validate results
-    if not my_best_convex_hull and not my_best_svm_hyperplanes:
+                    my_best_svm_hyperplanes[level_key] = replace_if_better(
+                        my_best_svm_hyperplanes.get(level_key),
+                        candidate,
+                    )
+    # Collect selected experiments.
+    experiments = [
+        *my_best_convex_hull.values(),
+        *my_best_svm_hyperplanes.values(),
+    ]
+
+    if not experiments:
         log.warning(
             "Skipping cell %s: no valid models generated",
             cell_id,
         )
         return
 
-    # Ensure nested signal coverage boundaries
-    my_best_convex_hull = ensure_overlapping_polygons(my_best_convex_hull)
+    for experiment in experiments:
+        experiment.is_selected = True
 
-    my_best_svm_hyperplanes = ensure_overlapping_polygons(my_best_svm_hyperplanes)
-
-    if not my_best_convex_hull and not my_best_svm_hyperplanes:
-        log.warning(
-            "Skipping cell %s: no valid geometries after union",
-            cell_id,
-        )
-        return
-
-    # Generate metrics DataFrame
-    metrics_chull = [
-        (level, score) for level, (score, _) in my_best_convex_hull.items()
-    ]
-
-    metrics_svm = [
-        (level, score) for level, (score, _) in my_best_svm_hyperplanes.items()
-    ]
-
-    metrics_df = pd.DataFrame(
-        metrics_chull,
-        columns=["level", "chull"],
-    ).merge(
-        pd.DataFrame(
-            metrics_svm,
-            columns=["level", "svm"],
-        ),
-        on="level",
-        how="outer",
+    # Persist results.
+    results_db = ResultsDatabase(output_path)
+    results_db.ingest_dataframe(
+        pd.DataFrame([experiment.to_record() for experiment in experiments]),
+        overwrite=False,
     )
-
-    metrics_df["unique_cell"] = cell_id
-
-    metrics_df = metrics_df.sort_values("level").reset_index(drop=True)
-
-    # Generate GeoJSON features
-    my_geojson = {
-        "type": "FeatureCollection",
-        "features": [],
-    }
-
-    model_results = {
-        "convex_hull": my_best_convex_hull,
-        "svm": my_best_svm_hyperplanes,
-    }
-
-    model_colours = {
-        "convex_hull": "#1100FF",
-        "svm": "#FF0000",
-    }
-
-    for model_name, results in model_results.items():
-        for level, (score, geometry) in results.items():
-            my_geojson["features"].append(
-                {
-                    "type": "Feature",
-                    "properties": {
-                        "cell_id": cell_id,
-                        "levels": level,
-                        "model": model_name,
-                        "fill": model_colours[model_name],
-                        "selection_metric": metric,
-                        "selection_score": float(score),
-                    },
-                    "geometry": mapping(geometry),
-                }
-            )
-
-    # Export results
-    metrics_path = output_dir / f"cell_{cell_id}_metrics.csv"
-
-    geojson_path = output_dir / f"cell_{cell_id}.geojson"
-
-    # Write temporary files first to reduce the risk of
-    # incomplete results being treated as completed.
-    metrics_tmp = metrics_path.with_suffix(".csv.tmp")
-    geojson_tmp = geojson_path.with_suffix(".geojson.tmp")
-
-    metrics_df.to_csv(
-        metrics_tmp,
-        index=False,
-    )
-
-    with geojson_tmp.open("w", encoding="utf-8") as f:
-        json.dump(
-            my_geojson,
-            f,
-            indent=2,
-            allow_nan=False,
-        )
-
-    geojson_tmp.replace(geojson_path)
-    metrics_tmp.replace(metrics_path)
 
     log.info(
         "Completed cell %s | Convex Hull levels: %d | SVM levels: %d",
@@ -549,23 +478,23 @@ def process_cell(
 
 def main():
 
-    # Path of the current script
-    dir_path = Path(__file__).parent
-
     # Data directory
+    dir_path = Path(__file__).parent
     data_path = dir_path.parent.parent / "data"
     data_path.mkdir(parents=True, exist_ok=True)
 
-    # Define the path for the DuckDB database
-    database_path = data_path / "coverage.duckdb"
+    # Initialise the results database
+    results_db = ResultsDatabase(data_path)
+    results_db.create_table(overwrite=False)
 
-    # Output directory for cell metrics and geojson files
-    output_dir = data_path / "cells"
-    output_dir.mkdir(parents=True, exist_ok=True)
+    # Define the path for the DuckDB database (input data)
+    database_path = data_path / "coverage.duckdb"
 
     # Load config file
     with CONFIG_PATH.open("rb") as f:
         config = tomllib.load(f)
+
+    experiment_id = int(config["experiment"]["id"])
 
     svm_args = list(
         ParameterGrid(
@@ -583,9 +512,15 @@ def main():
     end_date = datetime.strptime(config["data"]["end_date"], "%Y-%m-%d")
 
     # Initialise persistent database
+    # If Local paqrquet files exist, use them instead of downloading from Hugging Face.
+    # initialise_database(
+    #     database_path=database_path,
+    #     parquet_path=data_path / "cell_netperform.parquet",
+    # )
     initialise_database(
         database_path=database_path,
-        parquet_path=data_path / "cell_netperform.parquet",
+        dataset_id=config["data"]["dataset_id"],
+        split=config["data"]["split"],
     )
 
     all_months = list(
@@ -603,20 +538,23 @@ def main():
     outlier_cells = set(config["exclusions"]["cells"])
     eligible_cells = all_cells - outlier_cells
 
-    # Identify previously processed cells
-    pattern = re.compile(r"cell_([a-zA-Z0-9]+)_metrics\.csv")
-
-    processed_cells = {
-        match.group(1)
-        for path in output_dir.glob("cell_*_metrics.csv")
-        if (match := pattern.fullmatch(path.name))
-        and (output_dir / f"cell_{match.group(1)}.geojson").exists()
-    }
+    processed_cells = set(
+        results_db.execute_query(
+            f"""
+        SELECT DISTINCT unique_cell
+        FROM results
+        WHERE experiment_id = {experiment_id}
+            AND is_selected = 1
+    """
+        )["unique_cell"].to_list()
+    )
 
     # Determine remaining cells
     remaining_cells = sorted(eligible_cells - processed_cells)
 
     allowed_cells = remaining_cells
+
+    # allowed_cells = allowed_cells[:20]
 
     log.info(f"Total cells: {len(all_cells):,}")
     log.info(f"Eligible cells: {len(eligible_cells):,}")
@@ -640,7 +578,8 @@ def main():
             max_nbytes=None,
         )(
             delayed(process_cell)(
-                output_dir=output_dir,
+                output_path=data_path,
+                experiment_id=experiment_id,
                 database_path=database_path,
                 all_months=all_months,
                 cell_id=cell_id,
