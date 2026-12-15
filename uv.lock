@@ -1258,6 +1258,8 @@ dependencies = [
     { name = "matplotlib" },
     { name = "pandas" },
     { name = "scikit-learn" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "sqlite-forge" },
     { name = "uuid" },
 ]
@@ -1278,6 +1280,7 @@ requires-dist = [
     { name = "matplotlib", specifier = "==3.11.2" },
     { name = "pandas", specifier = "==3.1.2" },
     { name = "scikit-learn", specifier = "==1.9.1" },
+    { name = "scipy", specifier = ">=1.17.1" },
     { name = "sqlite-forge", specifier = ">=1.2.0" },
     { name = "uuid", specifier = ">=1.30" },
 ]
