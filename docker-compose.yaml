@@ -1,0 +1,30 @@
+services:
+  mobile-coverage:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: mobile-coverage
+
+    restart: "no"
+
+    cpus: 6.0
+    mem_limit: 16g
+
+    environment:
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+      MKL_NUM_THREADS: 1
+
+    volumes:
+      - ./data:/app/data
+
+    command:
+      - python
+      - experiments/paper_01_coverage_analysis/run.py
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
