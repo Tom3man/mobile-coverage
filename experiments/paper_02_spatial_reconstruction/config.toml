@@ -33,6 +33,27 @@ max_circumradius = [
     0.01,
 ]
 
+[kde]
+bandwidth = [
+    0.00025,
+    0.0005,
+    0.001,
+    0.0025,
+    0.005,
+]
+quantile = [0.02, 0.05, 0.1]
+kernel = "gaussian"
+resolution = 200
+padding = 0.2
+
+[isolation_forest]
+contamination = [0.02, 0.05, 0.1]
+n_estimators = [100, 200]
+max_samples = ["auto", 0.5, 1.0]
+random_state = 42
+resolution = 200
+padding = 0.2
+
 [evaluation]
 protocol = "legacy"
 test_sample_fraction = 0.5

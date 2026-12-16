@@ -1,9 +1,11 @@
 import logging
 import tomllib
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import shapely
 from dateutil import rrule
@@ -13,8 +15,15 @@ from shapely.geometry.base import BaseGeometry
 from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 from sklearn.model_selection import ParameterGrid
 
+from mobile_coverage.boundaries.alpha_shape import generate_alpha_shape_geom
 from mobile_coverage.boundaries.concave_hull import generate_concave_hull_geom
 from mobile_coverage.boundaries.convex_hull import generate_convex_hull_geom
+from mobile_coverage.boundaries.isolation_forest import (
+    generate_isolation_forest_geom,
+)
+from mobile_coverage.boundaries.kde import (
+    generate_kde_geom,
+)
 from mobile_coverage.boundaries.svm import generate_svm_boundary_geom
 from mobile_coverage.data.build_local import initialise_database
 from mobile_coverage.data.get import ObservationRepository
@@ -108,46 +117,114 @@ def replace_if_better(
     return best
 
 
-def ensure_overlapping_polygons(
-    data: dict[Any, tuple[float, BaseGeometry]],
-) -> dict[Any, tuple[float, BaseGeometry]]:
+def ensure_nested_polygons(
+    geometries: dict[int, BaseGeometry],
+) -> dict[int, BaseGeometry]:
     """
-    Ensure that successive geometries in the input dictionary are fully overlapping.
-    For example, level 5 should be fully within level 4, and level 4 within
-    level 3, etc. This means level 4 is the union of level 4 and level 5,
-    level 3 is the union of level 3, level 4 and level 5, etc.
-
-    Args:
-        data (dict[Any, tuple[float, BaseGeometry]]):
-            Dictionary with keys and (metric, geometry) tuples.
-    Returns:
-        dict[Any, tuple[float, BaseGeometry]]:
-            Filtered dictionary with only overlapping polygons.
+    Ensure that stronger signal coverage regions are
+    contained within weaker signal coverage regions.
     """
+    output: dict[int, BaseGeometry] = {}
+    accumulated_geom: BaseGeometry | None = None
 
-    sorted_keys = sorted(data.keys(), reverse=True)  # Start from highest level
-    accumulated_geom = None
-    filtered_data = {}
+    for level in sorted(geometries, reverse=True):
+        geometry = geometries[level]
 
-    for key in sorted_keys:
-        metric, geom = data[key]
-        if geom is None or not geom.is_valid:
-            log.info(f"Warning: Skipping invalid or None geometry for level {key}.")
+        if not is_valid_geometry(geometry):
+            log.warning(
+                "Skipping invalid geometry for level %d",
+                level,
+            )
             continue
 
-        if accumulated_geom is None:
-            accumulated_geom = geom
-        else:
-            try:
-                accumulated_geom = accumulated_geom.union(geom)
-            except Exception as e:
-                log.info(f"Warning: Union operation failed for level {key}: {e}")
+        accumulated_geom = (
+            geometry if accumulated_geom is None else accumulated_geom.union(geometry)
+        )
+
+        output[level] = accumulated_geom
+
+    return dict(sorted(output.items()))
+
+
+def build_best_model(
+    model_name: str,
+    model_function: Callable[..., BaseGeometry | None],
+    params: list[dict[str, Any]],
+    df_train: pd.DataFrame,
+    test_lat: np.ndarray,
+    test_lon: np.ndarray,
+    y_true: np.ndarray,
+    metric: str,
+    experiment_id: int,
+    cell_id: str,
+    level_key: int,
+    month: datetime,
+    test_month: datetime,
+    buffer: float = 0.0,
+) -> ExperimentResult | None:
+    """
+    Evaluate a model across a hyperparameter grid and return
+    the best-performing coverage boundary.
+    """
+    best_output: ExperimentResult | None = None
+
+    for args in params:
+        geometry = model_function(
+            df_train,
+            **args,
+        )
+
+        if not is_valid_geometry(geometry):
+            log.debug(
+                "Invalid %s geometry for cell %s, level %d, params %s",
+                model_name,
+                cell_id,
+                level_key,
+                args,
+            )
+            continue
+
+        if buffer > 0:
+            geometry = geometry.buffer(buffer)
+
+            if not is_valid_geometry(geometry):
                 continue
 
-        filtered_data[key] = (metric, accumulated_geom)
+        y_pred = shapely.contains_xy(
+            geometry,
+            test_lon,
+            test_lat,
+        )
 
-    # Reverse back to original order
-    return dict(sorted(filtered_data.items()))
+        metric_value = get_classification_metric(
+            y_true,
+            y_pred,
+            metric,
+        )
+
+        candidate = ExperimentResult(
+            experiment_id=experiment_id,
+            unique_cell=cell_id,
+            signal_level=level_key,
+            model=model_name,
+            parameters={**args, "buffer": buffer},
+            evaluation_metric=metric,
+            result=float(metric_value),
+            train_start_date=month,
+            train_end_date=test_month,
+            validation_start_date=test_month,
+            validation_end_date=test_month + relativedelta(months=1),
+            training_points=len(df_train),
+            validation_points=len(y_true),
+            geometry=geometry,
+        )
+
+        best_output = replace_if_better(
+            best_output,
+            candidate,
+        )
+
+    return best_output
 
 
 def process_cell(
@@ -160,6 +237,8 @@ def process_cell(
     convex_hull_args: list[dict[str, Any]],
     concave_hull_args: list[dict[str, Any]],
     alpha_shape_args: list[dict[str, Any]],
+    kde_args: list[dict[str, Any]],
+    isolation_forest_args: list[dict[str, Any]],
     metric: str = "f1",
     min_points_required: int = 30,
     test_sample_fraction: float = 0.5,
@@ -205,9 +284,35 @@ def process_cell(
         raise ValueError("At least two months are required.")
 
     # Store the best geometry and metric for each signal level.
-    my_best_convex_hull: dict[int, ExperimentResult] = {}
-    my_best_svm_hyperplanes: dict[int, ExperimentResult] = {}
-    my_best_concave_hull_hyperplanes: dict[int, ExperimentResult] = {}
+    best_results: dict[tuple[str, int], ExperimentResult] = {}
+
+    models = {
+        "convex_hull": {
+            "function": generate_convex_hull_geom,
+            "params": convex_hull_args,
+        },
+        "concave_hull": {
+            "function": generate_concave_hull_geom,
+            "params": concave_hull_args,
+        },
+        "alpha_shape": {
+            "function": generate_alpha_shape_geom,
+            "params": alpha_shape_args,
+        },
+        "svm": {
+            "function": generate_svm_boundary_geom,
+            "params": svm_args,
+            "buffer": buffer,
+        },
+        "kde": {
+            "function": generate_kde_geom,
+            "params": kde_args,
+        },
+        "isolation_forest": {
+            "function": generate_isolation_forest_geom,
+            "params": isolation_forest_args,
+        },
+    }
 
     log.info("Processing cell %s", cell_id)
 
@@ -341,235 +446,53 @@ def process_cell(
                     y_true.sum(),
                 )
 
-                for args in convex_hull_args:
-                    convex_hull = generate_convex_hull_geom(
-                        df_subset_level_train,
-                        **args,
-                    )
-
-                    if is_valid_geometry(convex_hull):
-                        y_pred_chull = shapely.contains_xy(
-                            convex_hull,
-                            test_lon,
-                            test_lat,
-                        )
-
-                        metric_chull = get_classification_metric(
-                            y_true,
-                            y_pred_chull,
-                            metric,
-                        )
-
-                        candidate = ExperimentResult(
-                            experiment_id=experiment_id,
-                            unique_cell=cell_id,
-                            signal_level=level_key,
-                            model="convex_hull",
-                            parameters=args.copy(),
-                            evaluation_metric=metric,
-                            result=float(metric_chull),
-                            train_start_date=month,
-                            train_end_date=test_month,
-                            validation_start_date=test_month,
-                            validation_end_date=test_month + relativedelta(months=1),
-                            training_points=len(df_subset_level_train),
-                            validation_points=len(df_test),
-                            geometry=convex_hull,
-                        )
-
-                        my_best_convex_hull[level_key] = replace_if_better(
-                            my_best_convex_hull.get(level_key),
-                            candidate,
-                        )
-
-                else:
-                    log.warning(
-                        "Invalid convex hull for cell %s, level %d",
-                        cell_id,
-                        level_key,
-                    )
-
-                # One-Class SVM hyperparameter grid search
-                for args in svm_args:
-                    log.debug(
-                        "Cell %s | Level %d | SVM parameters: %s",
-                        cell_id,
-                        level_key,
-                        args,
-                    )
-
-                    svm_hyperplane = generate_svm_boundary_geom(
-                        df_subset_level_train,
-                        **args,
-                    )
-
-                    if not is_valid_geometry(svm_hyperplane):
-                        log.debug(
-                            "Invalid SVM geometry for cell %s, level %d, parameters %s",
-                            cell_id,
-                            level_key,
-                            args,
-                        )
-                        continue
-
-                    # Apply optional geometry buffer.
-                    if buffer > 0:
-                        try:
-                            svm_hyperplane = svm_hyperplane.buffer(buffer)
-                        except Exception:
-                            log.exception(
-                                "Buffer operation failed for cell %s, level %d",
-                                cell_id,
-                                level_key,
-                            )
-                            continue
-
-                    # Validate again following buffering.
-                    if not is_valid_geometry(svm_hyperplane):
-                        continue
-
-                    # Vectorised spatial classification.
-                    y_pred_svm = shapely.contains_xy(
-                        svm_hyperplane,
-                        test_lon,
-                        test_lat,
-                    )
-
-                    metric_svm = get_classification_metric(
-                        y_true,
-                        y_pred_svm,
-                        metric,
-                    )
-
-                    candidate = ExperimentResult(
+                for model_name, model in models.items():
+                    candidate = build_best_model(
+                        model_name=model_name,
+                        model_function=model["function"],
+                        params=model["params"],
+                        df_train=df_subset_level_train,
+                        test_lat=test_lat,
+                        test_lon=test_lon,
+                        y_true=y_true,
+                        metric=metric,
                         experiment_id=experiment_id,
-                        unique_cell=cell_id,
-                        signal_level=level_key,
-                        model="svm",
-                        parameters={**args, "buffer": buffer},
-                        evaluation_metric=metric,
-                        result=float(metric_svm),
-                        train_start_date=month,
-                        train_end_date=test_month,
-                        validation_start_date=test_month,
-                        validation_end_date=test_month + relativedelta(months=1),
-                        training_points=len(df_subset_level_train),
-                        validation_points=len(df_test),
-                        geometry=svm_hyperplane,
+                        cell_id=cell_id,
+                        level_key=level_key,
+                        month=month,
+                        test_month=test_month,
+                        buffer=model.get("buffer", 0.0),
                     )
 
-                    my_best_svm_hyperplanes[level_key] = replace_if_better(
-                        my_best_svm_hyperplanes.get(level_key),
+                    if candidate is None:
+                        continue
+
+                    result_key = (model_name, level_key)
+
+                    best_results[result_key] = replace_if_better(
+                        best_results.get(result_key),
                         candidate,
                     )
 
-                # Concave hull hyperparameter grid search
-                for args in concave_hull_args:
-                    log.debug(
-                        "Cell %s | Level %d | SVM parameters: %s",
-                        cell_id,
-                        level_key,
-                        args,
-                    )
-
-                    concave_hull_hyperplane = generate_concave_hull_geom(
-                        df_subset_level_train,
-                        **args,
-                    )
-
-                    if not is_valid_geometry(concave_hull_hyperplane):
-                        log.debug(
-                            "Invalid concave hull geometry for cell %s, level %d, \
-                                parameters %s",
-                            cell_id,
-                            level_key,
-                            args,
-                        )
-                        continue
-
-                    # Apply optional geometry buffer.
-                    if buffer > 0:
-                        try:
-                            concave_hull_hyperplane = concave_hull_hyperplane.buffer(
-                                buffer
-                            )
-                        except Exception:
-                            log.exception(
-                                "Buffer operation failed for cell %s, level %d",
-                                cell_id,
-                                level_key,
-                            )
-                            continue
-
-                    # Validate again following buffering.
-                    if not is_valid_geometry(concave_hull_hyperplane):
-                        continue
-
-                    # Vectorised spatial classification.
-                    y_pred_concave_hull = shapely.contains_xy(
-                        concave_hull_hyperplane,
-                        test_lon,
-                        test_lat,
-                    )
-
-                    metric_concave_hull = get_classification_metric(
-                        y_true,
-                        y_pred_concave_hull,
-                        metric,
-                    )
-
-                    candidate = ExperimentResult(
-                        experiment_id=experiment_id,
-                        unique_cell=cell_id,
-                        signal_level=level_key,
-                        model="concave_hull",
-                        parameters={**args, "buffer": buffer},
-                        evaluation_metric=metric,
-                        result=float(metric_concave_hull),
-                        train_start_date=month,
-                        train_end_date=test_month,
-                        validation_start_date=test_month,
-                        validation_end_date=test_month + relativedelta(months=1),
-                        training_points=len(df_subset_level_train),
-                        validation_points=len(df_test),
-                        geometry=concave_hull_hyperplane,
-                    )
-
-                    my_best_concave_hull_hyperplanes[level_key] = replace_if_better(
-                        my_best_concave_hull_hyperplanes.get(level_key),
-                        candidate,
-                    )
-
-    # Collect selected experiments.
-    experiments = [
-        *my_best_convex_hull.values(),
-        *my_best_svm_hyperplanes.values(),
-        *my_best_concave_hull_hyperplanes.values(),
-    ]
-
-    if not experiments:
+    if not best_results:
         log.warning(
             "Skipping cell %s: no valid models generated",
             cell_id,
         )
         return
 
+    experiments = list(best_results.values())
+
     for experiment in experiments:
         experiment.is_selected = True
 
-    # Persist results.
-    results_db = ResultsDatabase(output_path)
-    results_db.ingest_dataframe(
-        pd.DataFrame([experiment.to_record() for experiment in experiments]),
-        overwrite=False,
-    )
+    records = [experiment.to_record() for experiment in experiments]
 
-    log.info(
-        "Completed cell %s | Convex Hull levels: %d | SVM levels: %d",
-        cell_id,
-        len(my_best_convex_hull),
-        len(my_best_svm_hyperplanes),
-        len(my_best_concave_hull_hyperplanes),
+    results_db = ResultsDatabase(output_path)
+
+    results_db.ingest_dataframe(
+        pd.DataFrame(records),
+        overwrite=False,
     )
 
 
@@ -597,6 +520,8 @@ def main():
     concave_hull_args = generate_parameter_grid(config["concave_hull"])
     alpha_shape_args = generate_parameter_grid(config["alpha_shape"])
     svm_args = generate_parameter_grid(config["svm"])
+    kde_args = generate_parameter_grid(config["kde"])
+    isolation_forest_args = generate_parameter_grid(config["isolation_forest"])
 
     # Define experiment period
     start_date = datetime.strptime(config["data"]["start_date"], "%Y-%m-%d")
@@ -645,7 +570,7 @@ def main():
 
     allowed_cells = remaining_cells
 
-    allowed_cells = allowed_cells[:20]
+    allowed_cells = allowed_cells[-20:]
 
     log.info(f"Total cells: {len(all_cells):,}")
     log.info(f"Eligible cells: {len(eligible_cells):,}")
@@ -678,13 +603,15 @@ def main():
                 convex_hull_args=convex_hull_args,
                 concave_hull_args=concave_hull_args,
                 alpha_shape_args=alpha_shape_args,
+                kde_args=kde_args,
+                isolation_forest_args=isolation_forest_args,
                 metric=config["experiment"]["metric"],
                 min_points_required=config["data"]["min_points"],
                 test_sample_fraction=config["evaluation"]["test_sample_fraction"],
                 random_seed=config["experiment"]["random_seed"],
                 bounding_box_margin=config["evaluation"]["bounding_box_margin"],
                 minimum_margin=config["evaluation"]["minimum_margin"],
-                buffer=config["svm"]["buffer"],
+                buffer=0.0,
             )
             for cell_id in allowed_cells
         )

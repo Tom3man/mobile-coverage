@@ -13,6 +13,7 @@ dependencies = [
     "huggingface-hub==2.7.0",
     "matplotlib==3.11.2",
     "pandas==3.1.2",
+    "rasterio>=1.4.4",
     "scikit-learn==1.9.1",
     "scipy>=1.17.1",
     "sqlite-forge>=1.2.0",
