@@ -26,8 +26,8 @@ bounding_box_margin = 0.2
 minimum_margin = 0.1
 
 [execution]
-n_jobs = 2
-batch_size = 1
+n_jobs = 4
+batch_size = 10
 verbose = 10
 
 [exclusions]
