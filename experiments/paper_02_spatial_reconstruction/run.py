@@ -45,6 +45,10 @@ SIGNAL_CATEGORIES = (
 SIGNAL_LEVELS = {level: SIGNAL_CATEGORIES[level - 1 :] for level in range(5, 0, -1)}
 
 
+class Results(ResultsDatabase):
+    DEFAULT_PATH = "paper_02_results"
+
+
 def generate_parameter_grid(
     parameters: dict[str, Any],
 ) -> list[dict[str, Any]]:
@@ -488,7 +492,7 @@ def process_cell(
 
     records = [experiment.to_record() for experiment in experiments]
 
-    results_db = ResultsDatabase(output_path)
+    results_db = Results(output_path)
 
     results_db.ingest_dataframe(
         pd.DataFrame(records),
@@ -504,7 +508,7 @@ def main():
     data_path.mkdir(parents=True, exist_ok=True)
 
     # Initialise the results database
-    results_db = ResultsDatabase(data_path)
+    results_db = Results(data_path)
     results_db.create_table(overwrite=False)
 
     # Define the path for the DuckDB database (input data)
@@ -558,7 +562,7 @@ def main():
         results_db.execute_query(
             f"""
         SELECT DISTINCT unique_cell
-        FROM results
+        FROM paper_02_results
         WHERE experiment_id = {experiment_id}
             AND is_selected = 1
     """
