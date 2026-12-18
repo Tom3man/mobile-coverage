@@ -20,4 +20,4 @@ RUN uv sync --locked --no-dev
 
 ENV PATH="/app/.venv/bin:$PATH"
 
-CMD ["python", "experiments/paper_02_coverage_analysis/run.py"]
+CMD ["python", "experiments/paper_02_spatial_reconstruction/run.py"]
