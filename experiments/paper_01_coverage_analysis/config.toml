@@ -17,7 +17,6 @@ quantile = 0.98
 kernel = "rbf"
 nu = [0.02, 0.04, 0.06]
 gamma = [10000, 20000, 30000]
-buffer = 0.01
 
 [evaluation]
 protocol = "legacy"

@@ -591,7 +591,6 @@ def main():
                 random_seed=config["experiment"]["random_seed"],
                 bounding_box_margin=config["evaluation"]["bounding_box_margin"],
                 minimum_margin=config["evaluation"]["minimum_margin"],
-                buffer=config["svm"]["buffer"],
             )
             for cell_id in allowed_cells
         )
