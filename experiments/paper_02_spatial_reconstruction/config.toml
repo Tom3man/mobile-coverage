@@ -1,0 +1,72 @@
+[experiment]
+name = "paper_02_spatial_reconstruction"
+random_seed = 1995
+metric = "f1"
+id = 2
+
+[data]
+dataset = "joefee/cell-service-data"
+start_date = "2025-03-01"
+end_date = "2025-06-30"
+min_points = 30
+
+[convex_hull]
+quantile = 0.98
+
+[svm]
+kernel = "rbf"
+nu = [0.02, 0.04, 0.06]
+gamma = [10000, 20000, 30000]
+
+[concave_hull]
+ratio = [0.0, 0.1, 0.25, 0.5, 0.75, 1.0]
+allow_holes = [true, false]
+
+[alpha_shape]
+max_circumradius = [
+    0.0001,
+    0.00025,
+    0.0005,
+    0.001,
+    0.0025,
+    0.005,
+    0.01,
+]
+
+[kde]
+bandwidth = [
+    0.00025,
+    0.0005,
+    0.001,
+    0.0025,
+    0.005,
+]
+quantile = [0.02, 0.05, 0.1]
+kernel = "gaussian"
+resolution = 200
+padding = 0.2
+
+[isolation_forest]
+contamination = [0.02, 0.05, 0.1]
+n_estimators = [100, 200]
+max_samples = ["auto", 0.5, 1.0]
+random_state = 42
+resolution = 200
+padding = 0.2
+
+[evaluation]
+protocol = "legacy"
+test_sample_fraction = 0.5
+bounding_box_margin = 0.2
+minimum_margin = 0.1
+
+[execution]
+n_jobs = 2
+batch_size = 1
+verbose = 10
+
+[exclusions]
+cells = [
+    "4dc7c9ec434ed06502767136789763ec11d2c4b7",
+    "f117748b1c42637547c239987a174cfc31af8f61",
+]
