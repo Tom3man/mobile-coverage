@@ -21,7 +21,7 @@ services:
 
     command:
       - python
-      - experiments/paper_01_coverage_analysis/run.py
+      - experiments/paper_02_spatial_reconstruction/run.py
 
     logging:
       driver: json-file
