@@ -17,12 +17,17 @@ quantile = 0.98
 kernel = "rbf"
 nu = [0.02, 0.04, 0.06]
 gamma = [10000, 20000, 30000]
+buffer = 0.0
 
 [evaluation]
 protocol = "legacy"
 test_sample_fraction = 0.5
 bounding_box_margin = 0.2
 minimum_margin = 0.1
+
+[evaluation.efficiency]
+alpha = 0.8
+beta = 0.20
 
 [execution]
 n_jobs = 4

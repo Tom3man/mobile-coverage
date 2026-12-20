@@ -14,8 +14,7 @@ class ExperimentResult:
     signal_level: int
     model: str
     parameters: dict[str, Any]
-    evaluation_metric: str
-    result: float
+    metrics: dict[str, float | int]
 
     train_start_date: datetime
     train_end_date: datetime
@@ -29,10 +28,12 @@ class ExperimentResult:
 
     geometry_crs: str = "EPSG:4326"
     is_selected: bool = False
+    reference_area_km2: float | None = None
+    runtime_seconds: float | None = None
 
     @property
     def no_geometries(self) -> int:
-        if self.geometry is None:
+        if self.geometry is None or self.geometry.is_empty:
             return 0
 
         return int(shapely.get_num_geometries(self.geometry))
@@ -43,19 +44,21 @@ class ExperimentResult:
             "unique_cell": self.unique_cell,
             "signal_level": self.signal_level,
             "model": self.model,
-            "parameters": json.dumps(self.parameters, sort_keys=True),
-            "evaluation_metric": self.evaluation_metric,
-            "result": float(self.result),
+            "parameters": json.dumps(
+                self.parameters,
+                sort_keys=True,
+            ),
             "train_start_date": self.train_start_date.isoformat(),
             "train_end_date": self.train_end_date.isoformat(),
             "validation_start_date": self.validation_start_date.isoformat(),
             "validation_end_date": self.validation_end_date.isoformat(),
             "training_points": self.training_points,
             "validation_points": self.validation_points,
-            "geometry": (
-                shapely.to_wkb(self.geometry) if self.geometry is not None else None
-            ),
+            "geometry": shapely.to_wkb(self.geometry),
             "geometry_crs": self.geometry_crs,
             "no_geometries": self.no_geometries,
             "is_selected": int(self.is_selected),
+            "reference_area_km2": self.reference_area_km2,
+            "runtime_seconds": self.runtime_seconds,
+            **self.metrics,
         }

@@ -9,7 +9,6 @@ class ResultsDatabase(SqliteDatabase):
         "unique_cell",
         "model",
         "signal_level",
-        "evaluation_metric",
     ]
 
     DEFAULT_SCHEMA = {
@@ -18,8 +17,6 @@ class ResultsDatabase(SqliteDatabase):
         "signal_level": "INTEGER",
         "model": "TEXT",
         "parameters": "TEXT",
-        "evaluation_metric": "TEXT",
-        "result": "REAL",
         "train_start_date": "TEXT",
         "train_end_date": "TEXT",
         "validation_start_date": "TEXT",
@@ -30,4 +27,25 @@ class ResultsDatabase(SqliteDatabase):
         "geometry_crs": "TEXT",
         "no_geometries": "INTEGER",
         "is_selected": "INTEGER",
+        # Classification
+        "accuracy": "REAL",
+        "precision": "REAL",
+        "recall": "REAL",
+        "f1": "REAL",
+        "true_positives": "INTEGER",
+        "false_positives": "INTEGER",
+        "true_negatives": "INTEGER",
+        "false_negatives": "INTEGER",
+        # Spatial
+        "area_km2": "REAL",
+        "perimeter_km": "REAL",
+        "effective_polygon_count": "REAL",
+        "compactness": "REAL",
+        # Efficiency
+        "reference_area_km2": "REAL",
+        "area_ratio": "REAL",
+        "recall_efficiency": "REAL",
+        "f1_efficiency": "REAL",
+        "spatial_coverage_efficiency": "REAL",
+        "runtime_seconds": "REAL",
     }

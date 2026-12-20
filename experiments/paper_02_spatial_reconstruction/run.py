@@ -3,7 +3,8 @@ import tomllib
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from time import perf_counter
+from typing import Any, TypeGuard
 
 import numpy as np
 import pandas as pd
@@ -11,22 +12,20 @@ import shapely
 from dateutil import rrule
 from dateutil.relativedelta import relativedelta
 from joblib import Parallel, delayed, parallel_config
+from shapely.geometry import MultiPoint, MultiPolygon, Polygon
 from shapely.geometry.base import BaseGeometry
-from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 from sklearn.model_selection import ParameterGrid
 
 from mobile_coverage.boundaries.alpha_shape import generate_alpha_shape_geom
 from mobile_coverage.boundaries.concave_hull import generate_concave_hull_geom
 from mobile_coverage.boundaries.convex_hull import generate_convex_hull_geom
-from mobile_coverage.boundaries.isolation_forest import (
-    generate_isolation_forest_geom,
-)
-from mobile_coverage.boundaries.kde import (
-    generate_kde_geom,
-)
+from mobile_coverage.boundaries.isolation_forest import generate_isolation_forest_geom
+from mobile_coverage.boundaries.kde import generate_kde_geom
 from mobile_coverage.boundaries.svm import generate_svm_boundary_geom
 from mobile_coverage.data.build_local import initialise_database
 from mobile_coverage.data.get import ObservationRepository
+from mobile_coverage.evaluation.evaluate import evaluate_geometry
+from mobile_coverage.evaluation.spatial import get_spatial_metrics
 from mobile_coverage.models.schemas import ExperimentResult
 from mobile_coverage.models.tables import ResultsDatabase
 
@@ -45,8 +44,21 @@ SIGNAL_CATEGORIES = (
 SIGNAL_LEVELS = {level: SIGNAL_CATEGORIES[level - 1 :] for level in range(5, 0, -1)}
 
 
-class Results(ResultsDatabase):
-    DEFAULT_PATH = "paper_02_results"
+RESULTS_TABLE_NAME = "paper_02_results"
+
+
+class PaperO2Results(ResultsDatabase):
+    DEFAULT_PATH = RESULTS_TABLE_NAME
+
+
+def is_valid_geometry(
+    geometry: BaseGeometry | None,
+) -> TypeGuard[Polygon | MultiPolygon]:
+    return (
+        isinstance(geometry, (Polygon, MultiPolygon))
+        and not geometry.is_empty
+        and geometry.is_valid
+    )
 
 
 def generate_parameter_grid(
@@ -62,92 +74,16 @@ def generate_parameter_grid(
     )
 
 
-def is_valid_geometry(
-    geometry: BaseGeometry | None,
-) -> bool:
-    """
-    Determine whether a geometry is suitable for coverage evaluation.
-    """
-    return (
-        geometry is not None
-        and not geometry.is_empty
-        and geometry.is_valid
-        and geometry.geom_type in {"Polygon", "MultiPolygon"}
-    )
-
-
-def get_classification_metric(y_true, y_pred, metric: str):
-    """
-    Compute a specific classification metric based on the provided metric name.
-    Handles zero division by returning 0 for precision, recall, and F1 score in such
-    cases.
-
-    Args:
-        y_true (list): True binary labels.
-        y_pred (list): Predicted binary labels.
-        metric (str):
-            Metric to compute - one of 'accuracy', 'precision', 'recall', 'f1'.
-
-    Returns:
-        float: The computed metric score.
-    """
-    metric = metric.lower()
-    if metric == "accuracy":
-        return accuracy_score(y_true, y_pred)
-    elif metric == "precision":
-        return precision_score(y_true, y_pred, zero_division=0)
-    elif metric == "recall":
-        return recall_score(y_true, y_pred, zero_division=0)
-    elif metric == "f1":
-        return f1_score(y_true, y_pred, zero_division=0)
-    else:
-        raise ValueError(
-            f"Unsupported metric: {metric}. Choose from 'accuracy', \
-                         'precision', 'recall', 'f1'."
-        )
-
-
 def replace_if_better(
     best: ExperimentResult | None,
     candidate: ExperimentResult,
+    metric: str = "f1",
 ) -> ExperimentResult:
-    """
-    Replace the metric model if the current metric value is better.
-    """
 
-    if best is None or candidate.result > best.result:
+    if best is None or candidate.metrics[metric] > best.metrics[metric]:
         return candidate
 
     return best
-
-
-def ensure_nested_polygons(
-    geometries: dict[int, BaseGeometry],
-) -> dict[int, BaseGeometry]:
-    """
-    Ensure that stronger signal coverage regions are
-    contained within weaker signal coverage regions.
-    """
-    output: dict[int, BaseGeometry] = {}
-    accumulated_geom: BaseGeometry | None = None
-
-    for level in sorted(geometries, reverse=True):
-        geometry = geometries[level]
-
-        if not is_valid_geometry(geometry):
-            log.warning(
-                "Skipping invalid geometry for level %d",
-                level,
-            )
-            continue
-
-        accumulated_geom = (
-            geometry if accumulated_geom is None else accumulated_geom.union(geometry)
-        )
-
-        output[level] = accumulated_geom
-
-    return dict(sorted(output.items()))
 
 
 def build_best_model(
@@ -164,7 +100,10 @@ def build_best_model(
     level_key: int,
     month: datetime,
     test_month: datetime,
+    reference_area_km2: float,
     buffer: float = 0.0,
+    alpha: float = 0.8,
+    beta: float = 0.2,
 ) -> ExperimentResult | None:
     """
     Evaluate a model across a hyperparameter grid and return
@@ -173,11 +112,9 @@ def build_best_model(
     best_output: ExperimentResult | None = None
 
     for args in params:
-        geometry = model_function(
-            df_train,
-            **args,
-        )
-
+        start = perf_counter()
+        geometry = model_function(df_train, **args)
+        runtime_seconds = perf_counter() - start
         if not is_valid_geometry(geometry):
             log.debug(
                 "Invalid %s geometry for cell %s, level %d, params %s",
@@ -190,20 +127,18 @@ def build_best_model(
 
         if buffer > 0:
             geometry = geometry.buffer(buffer)
-
             if not is_valid_geometry(geometry):
                 continue
 
-        y_pred = shapely.contains_xy(
-            geometry,
-            test_lon,
-            test_lat,
-        )
+        y_pred = shapely.contains_xy(geometry, test_lon, test_lat)
 
-        metric_value = get_classification_metric(
-            y_true,
-            y_pred,
-            metric,
+        metrics = evaluate_geometry(
+            geometry=geometry,
+            y_true=y_true,
+            y_pred=y_pred,
+            reference_area_km2=reference_area_km2,
+            alpha=alpha,
+            beta=beta,
         )
 
         candidate = ExperimentResult(
@@ -211,9 +146,11 @@ def build_best_model(
             unique_cell=cell_id,
             signal_level=level_key,
             model=model_name,
-            parameters={**args, "buffer": buffer},
-            evaluation_metric=metric,
-            result=float(metric_value),
+            parameters={**args, "buffer": buffer}
+            if model_name == "svm"
+            else args.copy(),
+            metrics=metrics,
+            reference_area_km2=reference_area_km2,
             train_start_date=month,
             train_end_date=test_month,
             validation_start_date=test_month,
@@ -221,12 +158,10 @@ def build_best_model(
             training_points=len(df_train),
             validation_points=len(y_true),
             geometry=geometry,
+            runtime_seconds=runtime_seconds,
         )
 
-        best_output = replace_if_better(
-            best_output,
-            candidate,
-        )
+        best_output = replace_if_better(best_output, candidate, metric=metric)
 
     return best_output
 
@@ -250,32 +185,39 @@ def process_cell(
     bounding_box_margin: float = 0.2,
     minimum_margin: float = 0.01,
     buffer: float = 0.0,
+    alpha: float = 0.8,
+    beta: float = 0.2,
 ) -> None:
     """
-    Generate and evaluate coverage boundaries for a single cell.
+    Generate and evaluate mobile coverage boundaries for a single cell.
 
-    Convex Hull and One-Class SVM boundaries are generated for each
-    cumulative signal level and training month.
+    Each configured algorithm is evaluated across its hyperparameter
+    grid for every eligible training month and cumulative signal level.
 
-    Candidate models are evaluated against observations from the
-    following month, retaining the highest-scoring geometry for
-    each model and signal level.
+    Candidate geometries are evaluated against observations from the
+    following month using a shared classification and spatial
+    evaluation framework.
 
-    Args:
-        results_path: Path to the results database.
-        experiment_id: Unique identifier for the experiment.
-        database_path: Path to the DuckDB observations database.
-        all_months: Chronologically ordered monthly dates.
-        cell_id: Unique identifier of the target cell.
-        svm_args: SVM hyperparameter combinations.
-        convex_hull_args: Convex hull generation parameters.
-        metric: Classification metric used for model selection.
-        min_points_required: Minimum training observations.
-        test_sample_fraction: Fraction of test observations to retain.
-        random_seed: Random seed for test data sampling.
-        bounding_box_margin: Relative spatial search margin.
-        minimum_margin: Fallback margin for degenerate bounds.
-        buffer: Optional SVM geometry buffer in degrees.
+    The highest-scoring candidate for each algorithm and signal level
+    is retained according to the configured selection metric.
+
+    Selected results are persisted to the Paper 2 results database.
+
+        Args:
+            results_path: Path to the results database.
+            experiment_id: Unique identifier for the experiment.
+            database_path: Path to the DuckDB observations database.
+            all_months: Chronologically ordered monthly dates.
+            cell_id: Unique identifier of the target cell.
+            svm_args: SVM hyperparameter combinations.
+            convex_hull_args: Convex hull generation parameters.
+            metric: Classification metric used for model selection.
+            min_points_required: Minimum training observations.
+            test_sample_fraction: Fraction of test observations to retain.
+            random_seed: Random seed for test data sampling.
+            bounding_box_margin: Relative spatial search margin.
+            minimum_margin: Fallback margin for degenerate bounds.
+            buffer: Optional SVM geometry buffer in degrees.
     """
 
     if not 0 < test_sample_fraction <= 1:
@@ -401,7 +343,6 @@ def process_cell(
             )
 
             # Prepare vectorised test data
-
             # Reused across every model and signal level.
             test_lon = df_test["longitude"].to_numpy()
             test_lat = df_test["latitude"].to_numpy()
@@ -421,6 +362,15 @@ def process_cell(
                         level_key,
                         len(df_subset_level_train),
                     )
+                    continue
+
+                reference_geometry = MultiPoint(
+                    df_subset_level_train[["longitude", "latitude"]].to_numpy()
+                ).convex_hull
+                if not is_valid_geometry(reference_geometry):
+                    continue
+                reference_area_km2 = get_spatial_metrics(reference_geometry)["area_km2"]
+                if reference_area_km2 <= 0:
                     continue
 
                 # Vectorised ground-truth labels.
@@ -465,39 +415,41 @@ def process_cell(
                         level_key=level_key,
                         month=month,
                         test_month=test_month,
+                        reference_area_km2=reference_area_km2,
                         buffer=model.get("buffer", 0.0),
+                        alpha=alpha,
+                        beta=beta,
                     )
-
                     if candidate is None:
                         continue
-
                     result_key = (model_name, level_key)
-
                     best_results[result_key] = replace_if_better(
-                        best_results.get(result_key),
-                        candidate,
+                        best_results.get(result_key), candidate, metric=metric
                     )
 
     if not best_results:
-        log.warning(
-            "Skipping cell %s: no valid models generated",
-            cell_id,
-        )
+        log.warning("Skipping cell %s: no valid models generated", cell_id)
         return
-
     experiments = list(best_results.values())
 
     for experiment in experiments:
         experiment.is_selected = True
 
-    records = [experiment.to_record() for experiment in experiments]
+    df_results = pd.DataFrame([experiment.to_record() for experiment in experiments])
 
-    results_db = Results(output_path)
+    expected_columns = set(PaperO2Results.DEFAULT_SCHEMA)
+    actual_columns = set(df_results.columns)
 
-    results_db.ingest_dataframe(
-        pd.DataFrame(records),
-        overwrite=False,
-    )
+    missing = expected_columns - actual_columns
+    unexpected = actual_columns - expected_columns
+    if missing or unexpected:
+        raise ValueError(
+            f"Results schema mismatch: missing={missing}, unexpected={unexpected}"
+        )
+
+    results_db = PaperO2Results(output_path)
+    results_db.ingest_dataframe(df_results, overwrite=False)
+    log.info("Completed cell %s | Selected results: %d", cell_id, len(experiments))
 
 
 def main():
@@ -508,7 +460,7 @@ def main():
     data_path.mkdir(parents=True, exist_ok=True)
 
     # Initialise the results database
-    results_db = Results(data_path)
+    results_db = PaperO2Results(data_path)
     results_db.create_table(overwrite=False)
 
     # Define the path for the DuckDB database (input data)
@@ -550,19 +502,28 @@ def main():
             until=end_date,
         )
     )
+    if len(all_months) < 2:
+        raise ValueError("At least two months are required.")
 
     # Retrieve cell identifiers without loading observations
     with ObservationRepository(database_path) as repo:
         all_cells = set(repo.get_cells(min_points=1))
+        eligible_cells = set(
+            repo.get_eligible_cells(
+                start_date=all_months[0],
+                end_date=all_months[-1],
+                min_points=config["data"]["min_points"],
+            )
+        )
 
     outlier_cells = set(config["exclusions"]["cells"])
-    eligible_cells = all_cells - outlier_cells
+    eligible_cells = eligible_cells - outlier_cells
 
     processed_cells = set(
         results_db.execute_query(
             f"""
         SELECT DISTINCT unique_cell
-        FROM paper_02_results
+        FROM {RESULTS_TABLE_NAME}
         WHERE experiment_id = {experiment_id}
             AND is_selected = 1
     """
@@ -615,7 +576,8 @@ def main():
                 random_seed=config["experiment"]["random_seed"],
                 bounding_box_margin=config["evaluation"]["bounding_box_margin"],
                 minimum_margin=config["evaluation"]["minimum_margin"],
-                buffer=0.0,
+                alpha=config["evaluation"]["efficiency"]["alpha"],
+                beta=config["evaluation"]["efficiency"]["beta"],
             )
             for cell_id in allowed_cells
         )

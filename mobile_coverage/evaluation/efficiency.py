@@ -1,29 +1,23 @@
-def spatial_coverage_efficiency(
+def get_efficiency_metrics(
     f1: float,
+    recall: float,
     area_km2: float,
     reference_area_km2: float,
-    no_geometries: int,
-    alpha: float = 1.0,
+    effective_polygon_count: float,
+    alpha: float = 0.8,
     beta: float = 0.25,
-) -> float:
-    """
-    Calculate a penalised spatial coverage efficiency score.
-    """
-    if reference_area_km2 <= 0:
-        raise ValueError("Reference area must be positive.")
+) -> dict[str, float]:
 
-    if alpha < 0 or beta < 0:
-        raise ValueError("Penalty weights must be non-negative.")
+    if area_km2 <= 0 or reference_area_km2 <= 0 or effective_polygon_count < 1:
+        raise ValueError("Invalid spatial metrics")
 
-    if not 0 <= f1 <= 1:
-        raise ValueError("F1 must be between 0 and 1.")
+    area_ratio = area_km2 / reference_area_km2
 
-    if area_km2 <= 0 or no_geometries < 1:
-        return 0.0
-
-    relative_area = area_km2 / reference_area_km2
-
-    area_penalty = (1 + relative_area) ** alpha
-    fragmentation_penalty = no_geometries**beta
-
-    return f1 / (area_penalty * fragmentation_penalty)
+    return {
+        "area_ratio": area_ratio,
+        "recall_efficiency": recall / area_km2,
+        "f1_efficiency": f1 / area_km2,
+        "spatial_coverage_efficiency": (
+            f1 / ((1 + area_ratio) ** alpha * effective_polygon_count**beta)
+        ),
+    }
