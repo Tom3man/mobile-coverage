@@ -535,8 +535,6 @@ def main():
 
     allowed_cells = remaining_cells
 
-    allowed_cells = allowed_cells[-20:]
-
     log.info(f"Total cells: {len(all_cells):,}")
     log.info(f"Eligible cells: {len(eligible_cells):,}")
     log.info(f"Previously processed: {len(processed_cells):,}")
