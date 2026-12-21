@@ -16,7 +16,7 @@ from sklearn.model_selection import ParameterGrid
 
 from mobile_coverage.boundaries.convex_hull import generate_convex_hull_geom
 from mobile_coverage.boundaries.svm import generate_svm_boundary_geom
-from mobile_coverage.data.build_local import initialise_database
+from mobile_coverage.data.build import initialise_database
 from mobile_coverage.data.get import ObservationRepository
 from mobile_coverage.evaluation.evaluate import evaluate_geometry
 from mobile_coverage.evaluation.spatial import (
@@ -531,16 +531,11 @@ def main():
     end_date = datetime.strptime(config["data"]["end_date"], "%Y-%m-%d")
 
     # Initialise persistent database
-    # If Local paqrquet files exist, use them instead of downloading from Hugging Face.
     initialise_database(
         database_path=database_path,
-        parquet_path=data_path / "cell_netperform.parquet",
+        dataset_id=config["data"]["dataset_id"],
+        split=config["data"]["split"],
     )
-    # initialise_database(
-    #     database_path=database_path,
-    #     dataset_id=config["data"]["dataset_id"],
-    #     split=config["data"]["split"],
-    # )
 
     all_months = list(
         rrule.rrule(
@@ -580,8 +575,6 @@ def main():
     remaining_cells = sorted(eligible_cells - processed_cells)
 
     allowed_cells = remaining_cells
-
-    allowed_cells = allowed_cells[:100]
 
     log.info(f"Total cells: {len(all_cells):,}")
     log.info(f"Eligible cells: {len(eligible_cells):,}")

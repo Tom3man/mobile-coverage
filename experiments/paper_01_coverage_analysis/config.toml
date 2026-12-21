@@ -6,6 +6,7 @@ id = 1
 
 [data]
 dataset_id = "joefee/cell-service-data"
+split = "train"
 start_date = "2025-03-01"
 end_date = "2025-06-30"
 min_points = 30
