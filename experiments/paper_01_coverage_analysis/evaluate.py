@@ -1,5 +1,6 @@
 import argparse
 import logging
+import sqlite3
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -13,7 +14,7 @@ log = logging.getLogger(__name__)
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_INPUT_DIR = PROJECT_ROOT / "data" / "cells"
+DEFAULT_INPUT_DB = PROJECT_ROOT / "data" / "paper_01_results.db"
 DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "data" / "figures"
 
 SIGNAL_LEVELS = {
@@ -67,17 +68,42 @@ MODEL_STYLES = {
 }
 
 
-def load_metrics(input_dir: Path) -> pd.DataFrame:
-    """Load cell-level classification metrics."""
+def load_metrics(input_db: Path) -> pd.DataFrame:
+    """Load selected cell-level classification metrics from SQLite."""
 
-    files = sorted(input_dir.glob("cell_*_metrics.csv"))
+    if not input_db.exists():
+        raise FileNotFoundError(f"Results database not found: {input_db}")
 
-    if not files:
-        raise FileNotFoundError(f"No metrics files found in {input_dir}")
+    with sqlite3.connect(input_db) as connection:
+        df = pd.read_sql_query(
+            """
+            SELECT unique_cell, signal_level, model, f1
+            FROM paper_01_results
+            WHERE is_selected = 1
+            """,
+            connection,
+        )
 
-    df = pd.concat(
-        [pd.read_csv(path) for path in files],
-        ignore_index=True,
+    df = df.rename(
+        columns={
+            "signal_level": "level",
+        }
+    )
+    df["level"] = pd.to_numeric(df["level"], errors="raise")
+    df = (
+        df.pivot_table(
+            index=["unique_cell", "level"],
+            columns="model",
+            values="f1",
+            aggfunc="first",
+        )
+        .reset_index()
+        .rename(
+            columns={
+                "convex_hull": "chull",
+                "svm": "svm",
+            }
+        )
     )
 
     required_columns = {
@@ -86,15 +112,10 @@ def load_metrics(input_dir: Path) -> pd.DataFrame:
         "chull",
         "svm",
     }
-
     missing = required_columns - set(df.columns)
-
     if missing:
         raise ValueError(f"Missing columns: {missing}")
 
-    df["level"] = pd.to_numeric(df["level"], errors="raise")
-
-    # Only compare cells for which both models have a score.
     df = df.dropna(subset=["chull", "svm"]).copy()
 
     df = df[df["level"].isin(LEVEL_ORDER)].copy()
@@ -361,9 +382,9 @@ def main() -> None:
     )
 
     parser.add_argument(
-        "--input-dir",
+        "--input-db",
         type=Path,
-        default=DEFAULT_INPUT_DIR,
+        default=DEFAULT_INPUT_DB,
     )
 
     parser.add_argument(
@@ -386,7 +407,7 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    df = load_metrics(args.input_dir)
+    df = load_metrics(args.input_db)
     summary = summarise_metrics(df)
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
