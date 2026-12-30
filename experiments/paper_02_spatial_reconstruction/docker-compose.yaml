@@ -1,0 +1,26 @@
+name: mobile-coverage-paper-01
+
+services:
+  experiment:
+    build:
+      context: ../..
+      dockerfile: experiments/paper_02_spatial_reconstruction/Dockerfile
+
+    cpus: 6
+    mem_limit: 16g
+
+    environment:
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+      MKL_NUM_THREADS: 1
+
+    volumes:
+      - ../../data:/app/data
+
+    restart: "no"
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
