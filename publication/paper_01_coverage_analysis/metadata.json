@@ -1,0 +1,26 @@
+{
+    "dataset": "paper_01_coverage_analysis",
+    "source_dataset": "joefee/cell-service-data",
+    "source_database": "paper_02_snapshot.db",
+    "source_experiment": "paper_02_spatial_reconstruction",
+    "experiment_id": 2,
+    "source_experiment_id": 2,
+    "results_table": "paper_02_results",
+    "exported_at": "2026-12-30T11:53:07.468349+00:00",
+    "records": 53201,
+    "unique_cells": 9149,
+    "models": [
+        "convex_hull",
+        "svm"
+    ],
+    "signal_levels": [
+        1,
+        2,
+        3,
+        4,
+        5
+    ],
+    "geometry_crs": "EPSG:4326",
+    "parquet_contains_geometry": false,
+    "selection_metric": "f1"
+}

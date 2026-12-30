@@ -1,14 +1,12 @@
+name: mobile-coverage-paper-01
+
 services:
-  mobile-coverage:
+  experiment:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ../..
+      dockerfile: experiments/paper_01_coverage_analysis/Dockerfile
 
-    container_name: mobile-coverage
-
-    restart: "no"
-
-    cpus: 6.0
+    cpus: 6
     mem_limit: 16g
 
     environment:
@@ -17,11 +15,9 @@ services:
       MKL_NUM_THREADS: 1
 
     volumes:
-      - ./data:/app/data
+      - ../../data:/app/data
 
-    command:
-      - python
-      - experiments/paper_02_spatial_reconstruction/run.py
+    restart: "no"
 
     logging:
       driver: json-file

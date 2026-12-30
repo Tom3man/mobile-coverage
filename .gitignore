@@ -226,4 +226,8 @@ __marimo__/
 /playarea
 /data
 
-/publication
+# Publication datasets
+publication/**/*.db
+publication/**/*.db-wal
+publication/**/*.db-shm
+publication/**/*.parquet
