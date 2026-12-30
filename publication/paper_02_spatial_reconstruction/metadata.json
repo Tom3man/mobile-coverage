@@ -1,0 +1,30 @@
+{
+    "dataset": "paper_02_spatial_reconstruction",
+    "source_dataset": "joefee/cell-service-data",
+    "source_database": "paper_02_snapshot.db",
+    "source_experiment": "paper_02_spatial_reconstruction",
+    "experiment_id": 2,
+    "source_experiment_id": 2,
+    "results_table": "paper_02_results",
+    "exported_at": "2026-12-30T11:53:25.198235+00:00",
+    "records": 159720,
+    "unique_cells": 9149,
+    "models": [
+        "alpha_shape",
+        "concave_hull",
+        "convex_hull",
+        "isolation_forest",
+        "kde",
+        "svm"
+    ],
+    "signal_levels": [
+        1,
+        2,
+        3,
+        4,
+        5
+    ],
+    "geometry_crs": "EPSG:4326",
+    "parquet_contains_geometry": false,
+    "selection_metric": "f1"
+}
