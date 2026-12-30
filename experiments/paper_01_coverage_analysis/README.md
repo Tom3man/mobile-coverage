@@ -73,6 +73,16 @@ Prepared measurements are stored locally in a DuckDB database:
 data/coverage.duckdb
 ```
 
+The configured Hugging Face dataset and split are:
+
+```toml
+[data]
+dataset_id = "joefee/cell-service-data"
+split = "train"
+```
+
+The script creates or updates this database automatically when it is missing.
+
 The synthetic dataset enables investigation of the original methodology without requiring access to proprietary mobile network measurement data.
 
 Results obtained from the synthetic dataset should not necessarily be expected to reproduce the exact numerical results reported in the original publication.
@@ -132,8 +142,8 @@ A minimum of 30 training observations is required for a cell and signal strength
 
 These settings are read from `config.toml`. The sampling seed is also taken from the experiment configuration.
 
-Configured exclusions are removed before processing. A previously processed cell is skipped when both
-its metrics CSV and GeoJSON file exist.
+Configured exclusions are removed before processing. A cell with selected
+results already present for the configured experiment ID is skipped.
 
 ### 3. Convex Hull
 
@@ -217,7 +227,7 @@ Hyperparameter values are dependent on the coordinate representation used by the
 
 ### 6. Nested Coverage Boundaries
 
-Coverage boundaries are post-processed to ensure that stronger signal regions are contained within weaker signal regions.
+The repository includes a geometry-union helper for enforcing nested coverage boundaries, but the active `run.py` workflow currently persists the independently selected geometries. It does not recalculate metrics after any geometry post-processing.
 
 Let $G_l$ represent the independently estimated coverage geometry for signal level $l$.
 
@@ -361,24 +371,25 @@ Once the experiment has completed, execute:
 uv run python experiments/paper_01_coverage_analysis/evaluate.py
 ```
 
-The evaluation script provides the entry point for aggregating and comparing experimental results across cells and signal strength categories.
+The evaluation script reads `data/paper_01_results.db` by default and
+aggregates selected results by cell and signal strength category. Use
+`--input-db` to read another results database or `--output-dir` to choose
+a figure destination.
 
 ## Experimental Outputs
 
-Generated cell-level artefacts are stored locally under:
+The active workflow stores results in SQLite:
 
 ```text
-data/cells/
+data/paper_01_results.db
 ```
 
-The legacy experimental workflow produces two principal output types.
+The `paper_01_results` table contains selected convex-hull and OC-SVM
+results, including parameters, classification and spatial metrics,
+training and validation dates, reference geometry, and runtime.
 
-| Output | Description |
-|---|---|
-| CSV | Cell-level classification metrics for convex hull and OC-SVM boundaries. |
-| GeoJSON | Estimated coverage geometries and associated cell, model and signal level metadata. |
-
-These outputs can be used for quantitative analysis and geographical visualisation.
+The table stores geometries as encoded blobs; the legacy workflow's
+standalone CSV and GeoJSON cell artefacts are not produced by `run.py`.
 
 Generated datasets and large experimental artefacts should not be committed to version control.
 

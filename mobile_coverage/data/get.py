@@ -58,6 +58,40 @@ class ObservationRepository:
     def __exit__(self, exc_type, exc_value, traceback):
         self.close()
 
+    def get_eligible_cells(
+        self,
+        start_date: datetime,
+        end_date: datetime,
+        min_points: int = 30,
+    ) -> list[str]:
+        """
+        Retrieve cells with sufficient observations in at least
+        one training month.
+
+        The end date is exclusive.
+        """
+        return [
+            row[0]
+            for row in self.con.execute(
+                """
+                SELECT DISTINCT unique_cell
+                FROM observations
+                WHERE "timestamp" >= $start_date
+                    AND "timestamp" < $end_date
+                GROUP BY
+                    unique_cell,
+                    DATE_TRUNC('month', "timestamp")
+                HAVING COUNT(*) >= $min_points
+                ORDER BY unique_cell
+                """,
+                {
+                    "start_date": start_date,
+                    "end_date": end_date,
+                    "min_points": min_points,
+                },
+            ).fetchall()
+        ]
+
     def get_cells(
         self,
         min_points: int = 30,
