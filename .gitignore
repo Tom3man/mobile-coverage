@@ -231,3 +231,9 @@ publication/**/*.db
 publication/**/*.db-wal
 publication/**/*.db-shm
 publication/**/*.parquet
+
+/publication/paper_01_coverage_analysis/figures
+/publication/paper_01_coverage_analysis/tables
+
+/publication/paper_02_spatial_reconstruction/figures
+/publication/paper_02_spatial_reconstruction/tables

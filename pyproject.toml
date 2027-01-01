@@ -14,6 +14,7 @@ dependencies = [
     "huggingface-hub==2.7.0",
     "jinja2>=3.1.6",
     "matplotlib==3.11.2",
+    "nbformat>=5.11.1",
     "pandas==3.1.2",
     "rasterio>=1.4.4",
     "scikit-learn==1.9.1",
@@ -33,6 +34,8 @@ Dataset = "https://huggingface.co/datasets/joefee/cell-service-data"
 [dependency-groups]
 dev = [
     "ipykernel",
+    "kaleido>=1.5.2",
+    "plotly>=7.3.0",
     "ruff",
 ]
 
